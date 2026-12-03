@@ -1,0 +1,2155 @@
+<!DOCTYPE html>
+<html lang="es" class="scroll-smooth"><head><base href="https://103672364-atari-embeds.googleusercontent.com/embeds/928209f300890cc864ba5f6dbbfbf517/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.es.RgGbPqkP4qc.O%2Fd%3D1%2Frs%3DAHpOoo-MKCVvOjBPfekWEswN0cuMQf1MmQ%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GOLD MASTERY · Mentoría Privada de Trading en Oro (XAU/USD) por Juanfe</title>
+  <meta name="description" content="Domina la liquidez y toma de liquidez en el Oro (XAU/USD) durante la sesión de Nueva York. Mentoría privada GOLD MASTERY por Juanfe (Limitless Gold). Pago único de $1,477 USD.">
+
+  <!-- Tipografías Editoriales: Cormorant Garamond (Serif) + Plus Jakarta Sans (Sans-serif) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Configuración de Paleta Cálida, Empresarial y Editorial -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            cream: {
+              50: '#FAF7F2',   // Marfil cálido para tarjetas claras
+              100: '#F4EFE6',  // Fondo principal arena claro
+              200: '#E8DFD1',  // Fondo secundario arena medio
+              300: '#D6C8B4',  // Bordes y divisores sutiles
+            },
+            espresso: {
+              800: '#26201A',  // Carbón cálido medio
+              900: '#1C1713',  // Carbón espresso profundo (secciones oscuras)
+              950: '#14100D',  // Barra superior ultra oscura
+            },
+            bronze: {
+              500: '#A66E38',  // Terracota / Bronce cálido llamativo
+              600: '#8C5828',  // Bronce empresarial hover
+              700: '#70441D',  // Bronce profundo
+            },
+            gold: {
+              400: '#D4A857',  // Dorado cálido para acentos en fondo oscuro
+              500: '#B8893A',  // Dorado envejecido
+            },
+            ink: {
+              900: '#1F1A16',  // Texto principal oscuro cálido
+              600: '#5A5046',  // Texto secundario
+              500: '#786B5E',  // Texto terciario / metadata
+            }
+          },
+          fontFamily: {
+            serif: ['"Cormorant Garamond"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+          },
+          boxShadow: {
+            'editorial': '0 20px 50px -15px rgba(28, 23, 19, 0.08)',
+            'card-dark': '0 24px 60px -15px rgba(0, 0, 0, 0.35)',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #F4EFE6;
+      color: #1F1A16;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .font-editorial {
+      font-family: 'Cormorant Garamond', Georgia, serif;
+    }
+
+    /* Animación suave para acordeón de preguntas frecuentes */
+    .faq-content {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.32s ease;
+    }
+    .faq-item.open .faq-content {
+      grid-template-rows: 1fr;
+    }
+    .faq-inner {
+      overflow: hidden;
+    }
+    .faq-icon {
+      transition: transform 0.25s ease;
+    }
+    .faq-item.open .faq-icon {
+      transform: rotate(45deg);
+    }
+
+    /* Estilos del Modo de Edición Visual en Vivo */
+    body.edit-mode-active [data-editable="true"] {
+      outline: 1.5px dashed rgba(166, 110, 56, 0.75);
+      outline-offset: 4px;
+      border-radius: 6px;
+      cursor: text;
+      transition: background-color 0.2s ease, outline-color 0.2s ease;
+    }
+    body.edit-mode-active [data-editable="true"]:hover {
+      background-color: rgba(212, 168, 87, 0.14);
+      outline-color: #A66E38;
+    }
+    body.edit-mode-active [data-editable="true"]:focus {
+      outline: 2px solid #A66E38;
+      background-color: rgba(250, 247, 242, 0.92);
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:"Plus Jakarta Sans", system-ui, sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0px}.bottom-5{bottom:1.25rem}.right-5{right:1.25rem}.top-0{top:0px}.bottom-3{bottom:0.75rem}.right-3{right:0.75rem}.z-40{z-index:40}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-3{margin-bottom:0.75rem}.mb-4{margin-bottom:1rem}.mb-5{margin-bottom:1.25rem}.mb-7{margin-bottom:1.75rem}.mb-8{margin-bottom:2rem}.mb-9{margin-bottom:2.25rem}.ml-0\.5{margin-left:0.125rem}.mt-0\.5{margin-top:0.125rem}.mb-1\.5{margin-bottom:0.375rem}.mb-12{margin-bottom:3rem}.mb-14{margin-bottom:3.5rem}.mb-2{margin-bottom:0.5rem}.mb-2\.5{margin-bottom:0.625rem}.mb-6{margin-bottom:1.5rem}.mr-1{margin-right:0.25rem}.mt-1{margin-top:0.25rem}.mt-2\.5{margin-top:0.625rem}.mt-3{margin-top:0.75rem}.mt-4{margin-top:1rem}.mt-6{margin-top:1.5rem}.block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.aspect-video{aspect-ratio:16 / 9}.aspect-\[4\/5\]{aspect-ratio:4/5}.h-14{height:3.5rem}.h-6{height:1.5rem}.h-full{height:100%}.h-9{height:2.25rem}.min-h-\[340px\]{min-height:340px}.w-14{width:3.5rem}.w-6{width:1.5rem}.w-full{width:100%}.w-9{width:2.25rem}.max-w-6xl{max-width:72rem}.max-w-sm{max-width:24rem}.max-w-xl{max-width:36rem}.max-w-2xl{max-width:42rem}.max-w-3xl{max-width:48rem}.max-w-4xl{max-width:56rem}.max-w-5xl{max-width:64rem}.max-w-lg{max-width:32rem}.max-w-md{max-width:28rem}.shrink-0{flex-shrink:0}.cursor-pointer{cursor:pointer}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.items-baseline{align-items:baseline}.items-stretch{align-items:stretch}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-12{gap:3rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}.gap-5{gap:1.25rem}.gap-6{gap:1.5rem}.gap-10{gap:2.5rem}.gap-7{gap:1.75rem}.gap-x-4{column-gap:1rem}.gap-x-6{column-gap:1.5rem}.gap-y-1{row-gap:0.25rem}.gap-y-2\.5{row-gap:0.625rem}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.divide-y > :not([hidden]) ~ :not([hidden]){--tw-divide-y-reverse:0;border-top-width:calc(1px * calc(1 - var(--tw-divide-y-reverse)));border-bottom-width:calc(1px * var(--tw-divide-y-reverse))}.divide-cream-300 > :not([hidden]) ~ :not([hidden]){--tw-divide-opacity:1;border-color:rgb(214 200 180 / var(--tw-divide-opacity, 1))}.overflow-hidden{overflow:hidden}.scroll-smooth{scroll-behavior:smooth}.rounded-2xl{border-radius:1rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-2{border-width:2px}.border-y{border-top-width:1px;border-bottom-width:1px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-t-4{border-top-width:4px}.border-cream-300\/20{border-color:rgb(214 200 180 / 0.2)}.border-cream-300\/70{border-color:rgb(214 200 180 / 0.7)}.border-espresso-800{--tw-border-opacity:1;border-color:rgb(38 32 26 / var(--tw-border-opacity, 1))}.border-gold-400\/40{border-color:rgb(212 168 87 / 0.4)}.border-gold-400\/50{border-color:rgb(212 168 87 / 0.5)}.border-cream-300{--tw-border-opacity:1;border-color:rgb(214 200 180 / var(--tw-border-opacity, 1))}.border-cream-300\/15{border-color:rgb(214 200 180 / 0.15)}.border-cream-300\/60{border-color:rgb(214 200 180 / 0.6)}.border-cream-300\/80{border-color:rgb(214 200 180 / 0.8)}.border-gold-400{--tw-border-opacity:1;border-color:rgb(212 168 87 / var(--tw-border-opacity, 1))}.bg-bronze-500{--tw-bg-opacity:1;background-color:rgb(166 110 56 / var(--tw-bg-opacity, 1))}.bg-bronze-500\/20{background-color:rgb(166 110 56 / 0.2)}.bg-cream-100\/95{background-color:rgb(244 239 230 / 0.95)}.bg-cream-50{--tw-bg-opacity:1;background-color:rgb(250 247 242 / var(--tw-bg-opacity, 1))}.bg-espresso-800{--tw-bg-opacity:1;background-color:rgb(38 32 26 / var(--tw-bg-opacity, 1))}.bg-espresso-900{--tw-bg-opacity:1;background-color:rgb(28 23 19 / var(--tw-bg-opacity, 1))}.bg-espresso-950{--tw-bg-opacity:1;background-color:rgb(20 16 13 / var(--tw-bg-opacity, 1))}.bg-espresso-950\/85{background-color:rgb(20 16 13 / 0.85)}.bg-gold-400\/20{background-color:rgb(212 168 87 / 0.2)}.bg-bronze-500\/90{background-color:rgb(166 110 56 / 0.9)}.bg-cream-100{--tw-bg-opacity:1;background-color:rgb(244 239 230 / var(--tw-bg-opacity, 1))}.bg-cream-200{--tw-bg-opacity:1;background-color:rgb(232 223 209 / var(--tw-bg-opacity, 1))}.bg-cream-200\/70{background-color:rgb(232 223 209 / 0.7)}.bg-cream-200\/75{background-color:rgb(232 223 209 / 0.75)}.bg-cream-200\/80{background-color:rgb(232 223 209 / 0.8)}.bg-espresso-900\/85{background-color:rgb(28 23 19 / 0.85)}.bg-espresso-950\/50{background-color:rgb(20 16 13 / 0.5)}.bg-espresso-950\/60{background-color:rgb(20 16 13 / 0.6)}.bg-espresso-950\/80{background-color:rgb(20 16 13 / 0.8)}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-bronze-600{--tw-bg-opacity:1;background-color:rgb(140 88 40 / var(--tw-bg-opacity, 1))}.object-cover{object-fit:cover}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.p-4{padding:1rem}.p-8{padding:2rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.px-7{padding-left:1.75rem;padding-right:1.75rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.px-8{padding-left:2rem;padding-right:2rem}.py-12{padding-top:3rem;padding-bottom:3rem}.py-20{padding-top:5rem;padding-bottom:5rem}.py-3\.5{padding-top:0.875rem;padding-bottom:0.875rem}.py-6{padding-top:1.5rem;padding-bottom:1.5rem}.py-9{padding-top:2.25rem;padding-bottom:2.25rem}.pb-20{padding-bottom:5rem}.pt-12{padding-top:3rem}.pt-2{padding-top:0.5rem}.pb-8{padding-bottom:2rem}.pt-1{padding-top:0.25rem}.pt-4{padding-top:1rem}.pt-5{padding-top:1.25rem}.pt-6{padding-top:1.5rem}.text-left{text-align:left}.text-center{text-align:center}.text-5xl{font-size:3rem;line-height:1}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.text-2xl{font-size:1.5rem;line-height:2rem}.text-3xl{font-size:1.875rem;line-height:2.25rem}.text-4xl{font-size:2.25rem;line-height:2.5rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-normal{font-weight:400}.font-semibold{font-weight:600}.font-light{font-weight:300}.uppercase{text-transform:uppercase}.italic{font-style:italic}.leading-\[1\.04\]{line-height:1.04}.leading-relaxed{line-height:1.625}.leading-\[1\.08\]{line-height:1.08}.leading-\[1\.1\]{line-height:1.1}.leading-\[1\.35\]{line-height:1.35}.leading-none{line-height:1}.tracking-\[0\.16em\]{letter-spacing:0.16em}.tracking-\[0\.18em\]{letter-spacing:0.18em}.tracking-\[0\.2em\]{letter-spacing:0.2em}.tracking-tight{letter-spacing:-0.025em}.tracking-tighter{letter-spacing:-0.05em}.tracking-wide{letter-spacing:0.025em}.tracking-wider{letter-spacing:0.05em}.tracking-widest{letter-spacing:0.1em}.text-bronze-600{--tw-text-opacity:1;color:rgb(140 88 40 / var(--tw-text-opacity, 1))}.text-cream-100{--tw-text-opacity:1;color:rgb(244 239 230 / var(--tw-text-opacity, 1))}.text-cream-200\/90{color:rgb(232 223 209 / 0.9)}.text-cream-300\/40{color:rgb(214 200 180 / 0.4)}.text-cream-300\/80{color:rgb(214 200 180 / 0.8)}.text-cream-50{--tw-text-opacity:1;color:rgb(250 247 242 / var(--tw-text-opacity, 1))}.text-gold-400{--tw-text-opacity:1;color:rgb(212 168 87 / var(--tw-text-opacity, 1))}.text-ink-500{--tw-text-opacity:1;color:rgb(120 107 94 / var(--tw-text-opacity, 1))}.text-ink-600{--tw-text-opacity:1;color:rgb(90 80 70 / var(--tw-text-opacity, 1))}.text-ink-900{--tw-text-opacity:1;color:rgb(31 26 22 / var(--tw-text-opacity, 1))}.text-bronze-500{--tw-text-opacity:1;color:rgb(166 110 56 / var(--tw-text-opacity, 1))}.text-cream-200\/80{color:rgb(232 223 209 / 0.8)}.text-cream-300\/50{color:rgb(214 200 180 / 0.5)}.text-cream-300\/60{color:rgb(214 200 180 / 0.6)}.text-cream-300\/75{color:rgb(214 200 180 / 0.75)}.underline{-webkit-text-decoration-line:underline;text-decoration-line:underline}.decoration-bronze-500\/60{-webkit-text-decoration-color:rgb(166 110 56 / 0.6);text-decoration-color:rgb(166 110 56 / 0.6)}.decoration-bronze-500{-webkit-text-decoration-color:#A66E38;text-decoration-color:#A66E38}.underline-offset-4{text-underline-offset:4px}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-card-dark{--tw-shadow:0 24px 60px -15px rgba(0, 0, 0, 0.35);--tw-shadow-colored:0 24px 60px -15px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-editorial{--tw-shadow:0 20px 50px -15px rgba(28, 23, 19, 0.08);--tw-shadow-colored:0 20px 50px -15px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-colors{transition-property:color, background-color, border-color, fill, stroke, -webkit-text-decoration-color;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, -webkit-text-decoration-color;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.selection\:bg-bronze-500 *::selection{--tw-bg-opacity:1;background-color:rgb(166 110 56 / var(--tw-bg-opacity, 1))}.selection\:text-cream-50 *::selection{--tw-text-opacity:1;color:rgb(250 247 242 / var(--tw-text-opacity, 1))}.selection\:bg-bronze-500::selection{--tw-bg-opacity:1;background-color:rgb(166 110 56 / var(--tw-bg-opacity, 1))}.selection\:text-cream-50::selection{--tw-text-opacity:1;color:rgb(250 247 242 / var(--tw-text-opacity, 1))}.hover\:border-ink-900:hover{--tw-border-opacity:1;border-color:rgb(31 26 22 / var(--tw-border-opacity, 1))}.hover\:bg-bronze-600:hover{--tw-bg-opacity:1;background-color:rgb(140 88 40 / var(--tw-bg-opacity, 1))}.hover\:bg-espresso-800\/80:hover{background-color:rgb(38 32 26 / 0.8)}.hover\:bg-gold-400\/30:hover{background-color:rgb(212 168 87 / 0.3)}.hover\:bg-white:hover{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.hover\:bg-cream-200:hover{--tw-bg-opacity:1;background-color:rgb(232 223 209 / var(--tw-bg-opacity, 1))}.hover\:bg-espresso-900:hover{--tw-bg-opacity:1;background-color:rgb(28 23 19 / var(--tw-bg-opacity, 1))}.hover\:bg-gold-400\/10:hover{background-color:rgb(212 168 87 / 0.1)}.hover\:text-bronze-600:hover{--tw-text-opacity:1;color:rgb(140 88 40 / var(--tw-text-opacity, 1))}.hover\:text-cream-50:hover{--tw-text-opacity:1;color:rgb(250 247 242 / var(--tw-text-opacity, 1))}.hover\:shadow:hover{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.hover\:shadow-lg:hover{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.focus\:border-bronze-500:focus{--tw-border-opacity:1;border-color:rgb(166 110 56 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}@media (min-width: 640px){.sm\:inline{display:inline}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:flex-row{flex-direction:row}.sm\:items-center{align-items:center}.sm\:justify-start{justify-content:flex-start}.sm\:gap-8{gap:2rem}.sm\:p-7{padding:1.75rem}.sm\:p-10{padding:2.5rem}.sm\:p-12{padding:3rem}.sm\:p-6{padding:1.5rem}.sm\:p-8{padding:2rem}.sm\:px-8{padding-left:2rem;padding-right:2rem}.sm\:py-24{padding-top:6rem;padding-bottom:6rem}.sm\:py-28{padding-top:7rem;padding-bottom:7rem}.sm\:pb-28{padding-bottom:7rem}.sm\:pt-16{padding-top:4rem}.sm\:text-2xl{font-size:1.5rem;line-height:2rem}.sm\:text-6xl{font-size:3.75rem;line-height:1}.sm\:text-\[11px\]{font-size:11px}.sm\:text-\[13px\]{font-size:13px}.sm\:text-\[17px\]{font-size:17px}.sm\:text-base{font-size:1rem;line-height:1.5rem}.sm\:text-lg{font-size:1.125rem;line-height:1.75rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-xs{font-size:0.75rem;line-height:1rem}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}.sm\:text-4xl{font-size:2.25rem;line-height:2.5rem}.sm\:text-5xl{font-size:3rem;line-height:1}.sm\:text-\[15px\]{font-size:15px}.sm\:text-\[27px\]{font-size:27px}}@media (min-width: 768px){.md\:col-span-10{grid-column:span 10 / span 10}.md\:col-span-2{grid-column:span 2 / span 2}.md\:col-span-5{grid-column:span 5 / span 5}.md\:col-span-7{grid-column:span 7 / span 7}.md\:flex{display:flex}.md\:grid-cols-12{grid-template-columns:repeat(12, minmax(0, 1fr))}.md\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.md\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.md\:flex-row{flex-direction:row}.md\:items-end{align-items:flex-end}.md\:gap-12{gap:3rem}.md\:gap-8{gap:2rem}}@media (min-width: 1024px){.lg\:col-span-6{grid-column:span 6 / span 6}.lg\:grid-cols-12{grid-template-columns:repeat(12, minmax(0, 1fr))}.lg\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.lg\:gap-10{gap:2.5rem}.lg\:text-\[64px\]{font-size:64px}.lg\:text-\[52px\]{font-size:52px}.lg\:text-\[54px\]{font-size:54px}}</style></head>
+<body class="selection:bg-bronze-500 selection:text-cream-50">
+
+  <!-- =====================================================================
+       CONFIGURACIÓN CENTRALIZADA (FÁCIL DE EDITAR)
+       Aquí puedes cambiar tu enlace de pago en Whop, enlace de Instagram,
+       Gold Assistant / Limitless Gold y métricas generales.
+  ====================================================================== -->
+  <script>
+    const MENTORIA_CONFIG = {
+      nombreMentoria: "GOLD MASTERY",
+      marcaComunidad: "Limitless Gold",
+      asistenteIA: "Gold Assistant",
+      mentor: "Juanfe",
+      precioUnico: "$1,477 USD",
+      // REEMPLAZA ESTE ENLACE CON TU LINK DIRECTO DE CHECKOUT EN WHOP ($1,477 USD)
+      whopCheckoutUrl: "https://whop.com/",
+      // REEMPLAZA CON TU ENLACE DE PERFIL / RESEÑAS EN WHOP
+      whopReviewsUrl: "https://whop.com/",
+      // REEMPLAZA CON TU INSTAGRAM PARA DUDAS O UPGRADES DE MIEMBROS
+      instagramUrl: "https://instagram.com/",
+      calificacionPromedio: "4.9",
+      totalResenas: "150+",
+      totalTraders: "300+"
+    };
+  </script>
+
+  <!-- Barra Superior de Control de Edición Visual y Enlaces Rápidos -->
+  <div id="editorToolbar" class="bg-espresso-950 text-cream-100 text-xs py-2.5 px-4 border-b border-espresso-800">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1 text-center tracking-wide">
+        <div class="flex items-center gap-1.5">
+          <span class="text-gold-400 tracking-tighter text-sm" aria-hidden="true">★★★★★</span>
+          <span class="font-medium text-cream-50" data-editable="true">4.9 de 5 en Whop</span>
+        </div>
+        <span class="hidden sm:inline text-cream-300/40">•</span>
+        <span class="text-cream-200/90" data-editable="true">Más de 300 traders en Limitless Gold · Ecosistema Gold Assistant</span>
+      </div>
+
+      <!-- Controles de Edición Visual, Guardado y Exportación -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="abrirModalConfigEnlaces()" class="px-3 py-1.5 rounded-md bg-espresso-800 hover:bg-espresso-800/80 text-cream-100 border border-cream-300/20 text-[11px] font-medium transition-colors">
+          Enlaces Whop / IG
+        </button>
+        <button type="button" id="toggleEditModeBtn" onclick="toggleEditMode()" class="px-3 py-1.5 rounded-md bg-bronze-600 text-cream-50 border border-gold-400 text-[11px] font-semibold transition-colors">✓ Editando (Clic en textos)</button>
+        <button type="button" onclick="guardarCambiosLocales()" class="px-3 py-1.5 rounded-md bg-bronze-500 hover:bg-bronze-600 text-cream-50 text-[11px] font-semibold transition-colors">
+          Guardar Cambios
+        </button>
+        <button type="button" onclick="exportarHtmlFinal()" class="px-3 py-1.5 rounded-md bg-cream-50 hover:bg-white text-ink-900 text-[11px] font-semibold transition-colors">
+          Descargar HTML Listo
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notificación sutil en pantalla (reemplaza cualquier alerta nativa) -->
+  <div id="statusToast" class="fixed bottom-5 right-5 z-50 bg-espresso-900 text-cream-50 border border-gold-400/50 px-4 py-3 rounded-xl shadow-2xl text-xs font-medium max-w-sm hidden">
+    <span id="statusToastText">Cambios guardados en tu navegador.</span>
+  </div>
+
+  <header class="sticky top-0 z-40 bg-cream-100/95 backdrop-blur-md border-b border-cream-300/70">
+    <div class="max-w-6xl mx-auto px-5 sm:px-8 py-4 flex items-center justify-between gap-4">
+      <!-- Identidad de marca -->
+      <a href="#" class="group block">
+        <span class="block text-base sm:text-lg font-bold tracking-[0.16em] text-ink-900 uppercase" data-editable="true">
+          GOLD MASTERY
+        </span>
+        <span class="block text-[10px] sm:text-[11px] tracking-[0.2em] text-ink-500 uppercase mt-0.5" data-editable="true">
+          LIQUIDEZ · PSICOLOGÍA · EJECUCIÓN EN XAU/USD
+        </span>
+      </a>
+
+      <!-- Navegación rápida y botón CTA -->
+      <div class="flex items-center gap-6">
+        <nav class="hidden md:flex items-center gap-6 text-xs font-medium uppercase tracking-widest text-ink-600">
+          <a href="#contenido" class="hover:text-bronze-600 transition-colors">Contenido</a>
+          <a href="#mentor" class="hover:text-bronze-600 transition-colors">Mentor</a>
+          <a href="#resenas" class="hover:text-bronze-600 transition-colors">Reseñas Whop</a>
+          <a href="#faq" class="hover:text-bronze-600 transition-colors">Preguntas</a>
+        </nav>
+        <a href="#inscripcion" data-whop-link="true" class="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-bronze-500 hover:bg-bronze-600 text-cream-50 text-xs sm:text-sm font-semibold tracking-wide transition-all shadow-sm hover:shadow">
+          Entrar a la Mentoría
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       2. SECCIÓN HERO EDITORIAL + REPRODUCTOR DE VIDEO (ESTUDIO SIN EDITAR)
+  ====================================================================== -->
+  <section class="pt-12 pb-20 sm:pt-16 sm:pb-28 px-5 sm:px-8">
+    <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-start">
+      
+      <!-- Columna Izquierda: Propuesta de Valor y Pago Único -->
+      <div class="lg:col-span-6 pt-2">
+        <p class="text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-bronze-600 mb-5" data-editable="true">
+          GOLD MASTERY · MENTORÍA PRIVADA DE ORO (XAU/USD)
+        </p>
+
+        <h1 class="font-editorial text-5xl sm:text-6xl lg:text-[64px] font-medium leading-[1.04] text-ink-900 tracking-tight mb-7" data-editable="true">
+          Aprende a detectar la liquidez que la mayoría <em class="italic text-bronze-600 font-normal">pasa por alto.</em>
+        </h1>
+
+        <p class="text-base sm:text-[17px] leading-relaxed text-ink-600 mb-9 max-w-xl" data-editable="true"><p data-pm-slice="1 1 []">Cada vez que pierdes un trade, hay alguien al otro lado del mercado que está ganando porque vio algo que tú no viste.</p><p>En <strong>Gold Mastery</strong> te enseño exactamente qué es: las zonas donde espero reacciones, los puntos de entrada que ejecuto y la psicología que aplico para mantenerme disciplinado y consistente en el mercado.</p><p>Y, además, tendrás <strong>12 meses de acceso a mi canal de señales</strong>, para que puedas ver cómo analizo, tomo decisiones y opero el oro día a día.</p></p>
+
+        <!-- Botón de Pago Único ($1,477 USD) y Enlace Ancla -->
+        <div class="flex flex-wrap items-center gap-5 mb-8">
+          <a href="#inscripcion" class="inline-flex items-center justify-center px-7 py-4 rounded-xl bg-bronze-500 hover:bg-bronze-600 text-cream-50 font-semibold text-sm sm:text-base tracking-wide shadow-md hover:shadow-lg transition-all">
+            Unirme a GOLD MASTERY · $1,477 USD
+          </a>
+          <a href="#contenido" class="text-sm font-semibold text-ink-900 underline decoration-bronze-500/60 underline-offset-4 hover:text-bronze-600 transition-colors py-2">
+            Ver qué incluye por dentro
+          </a>
+        </div>
+
+        <!-- Garantías de entrega inmediata -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-y-2.5 gap-x-6 text-xs sm:text-[13px] text-ink-600 pt-2">
+          <div class="flex items-center gap-2">
+            <span class="text-bronze-600 font-bold">✓</span>
+            <span data-editable="true">Acceso de por vida a toda la formación</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-bronze-600 font-bold">✓</span>
+            <span data-editable="true">12 meses incluidos en sala en vivo Limitless Gold</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-bronze-600 font-bold">✓</span>
+            <span data-editable="true">Pago único de $1,477 USD (sin mensualidades)</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-bronze-600 font-bold">✓</span>
+            <span data-editable="true">Acceso inmediato y verificado vía Whop</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Columna Derecha: Tarjeta Oscura con Reproductor de Video Subible/Enlazable -->
+      <div class="lg:col-span-6">
+        <div class="bg-espresso-900 text-cream-100 rounded-2xl p-5 sm:p-7 shadow-card-dark border border-espresso-800">
+          <!-- Cabecera de la tarjeta de video -->
+          <div class="flex items-center justify-between text-[11px] font-semibold tracking-[0.18em] uppercase text-gold-400 mb-4">
+            <span data-editable="true">SIN EDITAR · DIRECTO DE LA MENTORÍA</span>
+            <div class="flex items-center gap-3">
+              <span data-editable="true">4 MIN</span>
+              <button type="button" onclick="abrirModalVideoUrl('hero')" class="underline hover:text-cream-50 text-[10px] tracking-wider">
+                Cambiar Video
+              </button>
+            </div>
+          </div>
+
+          <!-- CONTENEDOR DE VIDEO (LISTO PARA TU ARCHIVO MP4 O YOUTUBE/VIMEO) -->
+          <div class="relative rounded-xl overflow-hidden bg-espresso-950 border border-espresso-800 aspect-video group">
+            <video id="heroVideoPlayer" class="w-full h-full object-cover" controls="" preload="metadata" poster="https://placehold.co/960x540/1C1713/D4A857?text=XAU%2FUSD+%C2%B7+Desglose+de+Liquidez+en+Vivo">
+              <source src="" type="video/mp4">
+              Tu navegador no soporta la reproducción de video HTML5.
+            </video>
+
+            <!-- Herramienta rápida para que pruebes un video local desde tu PC o pegues un enlace de YouTube/MP4 en vivo -->
+            <div id="videoPlaceholderOverlay" class="absolute inset-0 bg-espresso-950/85 flex flex-col items-center justify-center p-6 text-center">
+              <div class="w-14 h-14 rounded-full bg-bronze-500/20 border border-gold-400/50 flex items-center justify-center mb-3">
+                <svg class="w-6 h-6 text-gold-400 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M8 5v14l11-7z"></path>
+                </svg>
+              </div>
+              <p class="font-editorial text-xl sm:text-2xl text-cream-50 mb-1">Desglose Real de Operativa en Oro (XAU/USD)</p>
+              <p class="text-xs text-cream-300/80 max-w-sm mb-4">
+                Sube tu archivo de video (.mp4) o pega un enlace de YouTube/Vimeo aquí mismo para previsualizar cómo lo verán tus alumnos.
+              </p>
+              <div class="flex flex-wrap items-center justify-center gap-2.5">
+                <label class="cursor-pointer px-4 py-2 rounded-lg bg-bronze-500 hover:bg-bronze-600 text-cream-50 text-xs font-semibold transition-colors">
+                  Subir video desde mi equipo
+                  <input type="file" id="heroVideoUpload" accept="video/*" class="hidden">
+                </label>
+                <button type="button" onclick="abrirModalVideoUrl('hero')" class="px-4 py-2 rounded-lg bg-espresso-800 hover:bg-espresso-800/80 border border-cream-300/20 text-cream-100 text-xs font-medium transition-colors">
+                  Pegar enlace YouTube / MP4
+                </button>
+              </div>
+            </div>
+
+            <!-- Iframe oculto por si el usuario prefiere insertar YouTube / Vimeo / Loom -->
+            <iframe id="heroIframePlayer" class="hidden w-full h-full" src="" title="Desglose de operativa en Oro" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen=""></iframe>
+          </div>
+
+          <!-- Descripción debajo del video -->
+          <p class="text-xs sm:text-[13px] leading-relaxed text-cream-200/90 mt-4" data-editable="true"><p data-pm-slice="1 1 []">Este es un análisis real que compartí con toda la comunidad el <strong>13/10/2026 a las 8:35 a. m.</strong></p><p>Aquí puedes ver cómo identifico y marco la zona, espero la confirmación del precio y, una vez que tengo el escenario claro, tomo la decisión de compartir la señal.</p><p>Dentro de Gold Mastery tendrás acceso a análisis reales como este, donde podrás ver cómo leo el mercado y cómo tomo mis decisiones después de cada jornada operativa.</p></p>
+          <p class="text-[11px] text-cream-300/50 mt-2.5" data-editable="true">
+            Ejemplo real de operativa educativa. No todas las operaciones resultan ganadoras.
+          </p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       3. SECCIÓN "EL OTRO LADO DE TU OPERATIVA" (3 TARJETAS NUMERADAS)
+  ====================================================================== -->
+  <section class="bg-cream-200/75 border-y border-cream-300/60 py-20 sm:py-28 px-5 sm:px-8">
+    <div class="max-w-6xl mx-auto">
+      <p class="text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-bronze-600 mb-4" data-editable="true">
+        EL OTRO LADO DE TU OPERATIVA
+      </p>
+
+      <h2 class="font-editorial text-4xl sm:text-5xl lg:text-[52px] font-medium leading-[1.08] text-ink-900 max-w-3xl mb-6" data-editable="true">
+        Cada vez que pierdes una operación, alguien al otro lado la gana. <em class="italic text-bronze-600 font-normal">La diferencia está en lo que sabe leer.</em>
+      </h2>
+
+      <p class="text-base sm:text-[17px] leading-relaxed text-ink-600 max-w-2xl mb-12" data-editable="true"><div><div><p>No tuvieron más suerte. Estaban viendo el mismo gráfico, pero él vio algo que tú no viste.Si has estado del lado perdedor más veces de las que te gustaría admitir, seguramente sabes exactamente cómo se siente.</p></div></div><div></div></p>
+
+      <!-- Grid de 3 tarjetas numeradas -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+        <!-- Tarjeta 01 -->
+        <div class="bg-cream-50 rounded-2xl p-8 border border-cream-300/70 shadow-editorial">
+          <span class="font-editorial text-3xl text-bronze-600 block mb-4">01</span>
+          <p class="text-sm sm:text-[15px] leading-relaxed text-ink-900" data-editable="true">
+            Entras justo cuando la vela ya hizo el impulso fuerte, y segundos después ves cómo el precio se gira directo hacia tu Stop Loss.
+          </p>
+        </div>
+
+        <!-- Tarjeta 02 -->
+        <div class="bg-cream-50 rounded-2xl p-8 border border-cream-300/70 shadow-editorial">
+          <span class="font-editorial text-3xl text-bronze-600 block mb-4">02</span>
+          <p class="text-sm sm:text-[15px] leading-relaxed text-ink-900" data-editable="true">
+            Has probado decenas de indicadores o copiado alertas sin entender el porqué detrás del movimiento. Al operar solo, sigues perdiéndote las mejores entradas.
+          </p>
+        </div>
+
+        <!-- Tarjeta 03 -->
+        <div class="bg-cream-50 rounded-2xl p-8 border border-cream-300/70 shadow-editorial">
+          <span class="font-editorial text-3xl text-bronze-600 block mb-4">03</span>
+          <p class="text-sm sm:text-[15px] leading-relaxed text-ink-900" data-editable="true">
+            Conoces tus reglas de gestión de riesgo, pero después de una operación en rojo la ansiedad te gana y terminas sobreoperando para recuperar.
+          </p>
+        </div>
+      </div>
+
+      <!-- Conclusión de la sección -->
+      <p class="text-base sm:text-[17px] leading-relaxed text-ink-600 max-w-3xl" data-editable="true">
+        El trader que estuvo del lado ganador no usaba un indicador secreto. Estaba viendo el mismo gráfico y supo 
+        <strong class="text-ink-900 font-semibold">dónde iba a reaccionar</strong>. 
+        GOLD MASTERY te entrena para ver ese detalle con claridad: primero en la teoría estructurada y luego en más de 30 operaciones reales compartidas y ganadas.</p>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       4. SECCIÓN "UNA MENTORÍA · CINCO PILARES" (LISTA EDITORIAL + VIDEO EXTRA)
+  ====================================================================== -->
+  <section id="contenido" class="py-20 sm:py-28 px-5 sm:px-8">
+    <div class="max-w-5xl mx-auto">
+      <p class="text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-bronze-600 mb-4" data-editable="true">
+        UNA MENTORÍA · CINCO PILARES
+      </p>
+
+      <h2 class="font-editorial text-4xl sm:text-5xl lg:text-[54px] font-medium leading-[1.08] text-ink-900 max-w-3xl mb-5" data-editable="true">
+        La estrategia. La evidencia. La psicología. <em class="italic text-bronze-600 font-normal">La sala en vivo.</em>
+      </h2>
+
+      <p class="text-base sm:text-[17px] leading-relaxed text-ink-600 max-w-xl mb-14" data-editable="true">
+        Cada parte responde a una pregunta diferente: qué buscar, cómo se ve en operaciones reales, cómo mantener la disciplina, cómo aplicar la estrategia en el mercado actual y cómo mantenerte responsable y comprometido con tu proceso cada día.
+      </p>
+
+      <!-- Lista numerada del 01 al 05 -->
+      <div class="border-t border-cream-300">
+        <!-- Pilar 01 -->
+        <div class="py-9 border-b border-cream-300 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-start">
+          <div class="md:col-span-2">
+            <span class="font-editorial italic text-3xl sm:text-4xl text-bronze-600">01</span>
+          </div>
+          <div class="md:col-span-10">
+            <p class="text-[11px] font-semibold tracking-[0.18em] uppercase text-ink-500 mb-1.5" data-editable="true">
+              SERIE DE VIDEOS DE ESTRATEGIA ORIGINAL
+            </p>
+            <h3 class="text-xl sm:text-2xl font-bold text-ink-900 mb-2.5" data-editable="true"><h3 data-pm-slice="1 1 []">Aprende a identificar lo que busco antes de ejecutar una operación.</h3></h3>
+            <p class="text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true"><p data-pm-slice="1 1 []">Conoce cómo identifico las zonas de rechazo en el oro, qué confirmaciones espero antes de entrar y cómo adapto mi operativa a los diferentes escenarios del mercado. Esta es la base de toda mi metodología.</p></p>
+          </div>
+        </div>
+
+        <!-- Pilar 02 (Con opción de subir/ver muestra de video en vivo) -->
+        <div class="py-9 border-b border-cream-300 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-start">
+          <div class="md:col-span-2">
+            <span class="font-editorial italic text-3xl sm:text-4xl text-bronze-600">02</span>
+          </div>
+          <div class="md:col-span-10">
+            <p class="text-[11px] font-semibold tracking-[0.18em] uppercase text-ink-500 mb-1.5" data-editable="true">
+              +30 VIDEOS DE ENTRADAS DETALLADAS · GRABADOS EN VIVO
+            </p>
+            <h3 class="text-xl sm:text-2xl font-bold text-ink-900 mb-2.5" data-editable="true"><h3 data-pm-slice="1 1 []">Observa cómo llevo mi estrategia al mercado.</h3></h3>
+            <p class="text-sm sm:text-base leading-relaxed text-ink-600 mb-4" data-editable="true"><p data-pm-slice="1 1 []">Accede a más de 30 operaciones explicadas, en su mayoría grabadas en vivo. Desde la identificación de la zona hasta la confirmación y ejecución de cada entrada, entenderás qué analizo y por qué tomo cada decisión.</p></p>
+
+        <!-- Pilar 03 -->
+        <div class="py-9 border-b border-cream-300 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-start">
+          <div class="md:col-span-2">
+            <span class="font-editorial italic text-3xl sm:text-4xl text-bronze-600">03</span>
+          </div>
+          <div class="md:col-span-10">
+            <p class="text-[11px] font-semibold tracking-[0.18em] uppercase text-ink-500 mb-1.5" data-editable="true">
+              MANUAL DE PSICOLOGÍA Y GESTIÓN DE RIESGO
+            </p>
+            <h3 class="text-xl sm:text-2xl font-bold text-ink-900 mb-2.5" data-editable="true"><h3 data-pm-slice="1 1 []">Desarrolla la mentalidad que exige operar con disciplina.</h3></h3>
+            <p class="text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true"><p data-pm-slice="1 1 []">Aprende a gestionar las emociones, controlar la impulsividad, evitar las entradas por venganza y tomar decisiones con mayor claridad. Porque una buena estrategia también necesita una mentalidad preparada para ejecutarla.</p></p>
+          </div>
+        </div>
+
+        <!-- Pilar 04 -->
+        <div class="py-9 border-b border-cream-300 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-start">
+          <div class="md:col-span-2">
+            <span class="font-editorial italic text-3xl sm:text-4xl text-bronze-600">04</span>
+          </div>
+          <div class="md:col-span-10">
+            <p class="text-[11px] font-semibold tracking-[0.18em] uppercase text-ink-500 mb-1.5" data-editable="true">
+              12 MESES EN LA SALA EN VIVO DE LIMITLESS GOLD · INCLUIDO
+            </p>
+            <h3 class="text-xl sm:text-2xl font-bold text-ink-900 mb-2.5" data-editable="true"><h3 data-pm-slice="1 1 []">Vive el mercado conmigo durante un año completo.</h3></h3>
+            <p class="text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true"><p data-pm-slice="1 1 []">Forma parte de nuestra comunidad privada, recibe señales de XAU/USD, accede a análisis del mercado en tiempo real y consulta el contenido exclusivo donde comparto el desarrollo de mis operaciones y decisiones de trading.</p></p>
+          </div>
+        </div>
+
+    
+
+  <!-- =====================================================================
+       5. SECCIÓN OSCURA DE COMPARATIVA "HAZ LOS NÚMEROS"
+          (SIN PRECIOS MENSUALES PROPIOS · SOLO PAGO ÚNICO DE $1,477 USD)
+  ====================================================================== -->
+  <section class="bg-espresso-900 text-cream-100 py-20 sm:py-28 px-5 sm:px-8">
+    <div class="max-w-5xl mx-auto">
+      <p class="text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-gold-400 mb-4" data-editable="true">
+        HAZ LOS NÚMEROS
+      </p>
+
+      <h2 class="font-editorial text-4xl sm:text-5xl lg:text-[54px] font-medium leading-[1.08] text-cream-50 max-w-3xl mb-14" data-editable="true"><h2 data-pm-slice="1 1 []">Gold Mastery cuesta casi lo mismo que un año de señales, <em>pero la formación y el conocimiento se quedan contigo para toda la vida.</em></h2></h2>
+
+      <!-- Comparativa de 2 columnas -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-7 items-stretch">
+        <!-- Columna Izquierda: El camino tradicional de solo alertas/grupos -->
+        <div class="rounded-2xl border border-cream-300/15 bg-espresso-950/50 p-8 sm:p-10 flex flex-col justify-between">
+          <div>
+            <p class="text-xs font-semibold tracking-[0.18em] uppercase text-cream-300/60 mb-3" data-editable="true">
+              SOLO GRUPOS DE SEÑALES TRADICIONALES
+            </p>
+            <p class="font-editorial text-4xl sm:text-5xl text-cream-100 mb-1" data-editable="true">$1,248 USD<br>12 meses a $104 USD/mes</p>
+            <p class="text-xs text-cream-300/60 mb-8" data-editable="true"><br></p>
+
+            <ul class="space-y-4 text-sm text-cream-200/80">
+              <li class="flex items-start gap-3">
+                <span class="text-gold-400 font-bold mt-0.5">✓</span>
+                <span data-editable="true">✓ 12 meses de señales en vivo</span>
+              </li>
+              <li class="flex items-start gap-3 text-cream-300/50">
+                <span class="font-bold mt-0.5">✕</span>
+                <span data-editable="true">✕ Sin clases de estrategia</span>
+              </li>
+              <li class="flex items-start gap-3 text-cream-300/50">
+                <span class="font-bold mt-0.5">✕</span>
+                <span data-editable="true">✕ Sin biblioteca de videos de entradas en vivo</span>
+              </li>
+              <li class="flex items-start gap-3 text-cream-300/50">
+                <span class="font-bold mt-0.5">✕</span>
+                <span data-editable="true">✕ Sin e-book de psicología del trading</span>
+              </li>
+              <li class="flex items-start gap-3 text-cream-300/50">
+                <span class="font-bold mt-0.5">✕</span>
+                <span data-editable="true">✕ Cuando cancelas, no te queda nada.</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Columna Derecha: GOLD MASTERY ($1,477 USD Pago Único) -->
+        <div class="rounded-2xl bg-cream-50 text-ink-900 p-8 sm:p-10 border-2 border-gold-400 shadow-card-dark flex flex-col justify-between">
+          <div>
+            <p class="text-xs font-bold tracking-[0.18em] uppercase text-bronze-600 mb-3" data-editable="true">
+              GOLD MASTERY · MENTORÍA PRIVADA
+            </p>
+            <div class="flex items-baseline gap-3 mb-1">
+              <span class="font-editorial text-5xl sm:text-6xl font-semibold text-bronze-600" data-editable="true">$1,477</span>
+              <span class="text-sm font-semibold uppercase tracking-wider text-ink-600" data-editable="true">USD · Pago único</span>
+            </div>
+            <p class="text-xs text-ink-500 mb-8" data-editable="true">
+              Una sola inversión. Sin suscripciones ni cobros ocultos.
+            </p>
+
+            <ul class="space-y-4 text-sm text-ink-900">
+              <li class="flex items-start gap-3">
+                <span class="text-bronze-600 font-bold mt-0.5">✓</span>
+                <span data-editable="true">✓ 12 meses de señales en vivo</span>
+              </li>
+              <li class="flex items-start gap-3">
+                <span class="text-bronze-600 font-bold mt-0.5">✓</span>
+                <span data-editable="true">✓ Serie original de videos sobre la estrategia</span>
+              </li>
+              <li class="flex items-start gap-3">
+                <span class="text-bronze-600 font-bold mt-0.5">✓</span>
+                <span data-editable="true">✓ Más de 30 videos detallados de entradas compartidas y ganadoras.</span>
+              </li>
+              <li class="flex items-start gap-3">
+                <span class="text-bronze-600 font-bold mt-0.5">✓</span>
+                <span data-editable="true">✓ E-book de psicología del trading</span>
+              </li>
+              <li class="flex items-start gap-3">
+                <span class="text-bronze-600 font-bold mt-0.5">✓</span>
+                <span data-editable="true">✓ Guía de trading para principiantes</span>
+              </li>
+              <li class="flex items-start gap-3 font-semibold text-ink-900 pt-1">
+                <span class="text-bronze-600 font-bold mt-0.5">✓</span>
+                <span data-editable="true"><strong>✓ La educación será tuya de por vida.</strong></span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <p class="text-xs text-cream-300/60 mt-6" data-editable="true">Comparación basada en el canal de señal actual ($104 USD/mes).</p>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       6. SECCIÓN DEL MENTOR "APRENDE DIRECTAMENTE DE JUANFE"
+  ====================================================================== -->
+  <section id="mentor" class="py-20 sm:py-28 px-5 sm:px-8 border-b border-cream-300/70">
+    <div class="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-12 items-center">
+      
+      <!-- Fotografía o Video del Mentor (Con botón para subir foto o video al instante) -->
+      <div class="md:col-span-5">
+        <div class="relative rounded-2xl overflow-hidden bg-cream-200 border border-cream-300 shadow-editorial aspect-[4/5] group">
+          <img id="mentorPhotoImg" src="https://placehold.co/640x800/E8DFD1/26201A?text=Juanfe+%C2%B7+Limitless+Gold" alt="Juanfe - Mentor de GOLD MASTERY" class="w-full h-full object-cover">
+          <video id="mentorVideoEl" class="hidden w-full h-full object-cover" controls="" preload="metadata"></video>
+          
+          <!-- Botones para reemplazar foto o cargar un video de presentación del mentor -->
+          <div class="absolute bottom-3 right-3 flex flex-wrap justify-end gap-2">
+            <label class="cursor-pointer bg-espresso-900/85 hover:bg-espresso-900 text-cream-50 text-xs font-medium px-3 py-2 rounded-lg backdrop-blur-sm transition-all shadow">
+              Foto
+              <input type="file" id="mentorPhotoUpload" accept="image/*" class="hidden">
+            </label>
+            <label class="cursor-pointer bg-bronze-500/90 hover:bg-bronze-600 text-cream-50 text-xs font-medium px-3 py-2 rounded-lg backdrop-blur-sm transition-all shadow">
+              Video
+              <input type="file" id="mentorVideoUpload" accept="video/*" class="hidden">
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Biografía y Métricas -->
+      <div class="md:col-span-7">
+        <p class="text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-bronze-600 mb-3" data-editable="true">
+          APRENDE DIRECTAMENTE DE
+        </p>
+
+        <h2 class="font-editorial text-4xl sm:text-5xl font-medium text-ink-900 mb-6" data-editable="true">
+          Juanfe <span class="text-2xl sm:text-3xl text-ink-500 font-normal">· Limitless Gold</span>
+        </h2>
+
+        <div class="space-y-4 text-sm sm:text-base leading-relaxed text-ink-600 mb-9" data-editable="true">
+          <p>
+            L<span style="font-size: 1rem;">levo más de </span><strong style="font-size: 1rem;">10 años en el mundo del trading y las inversiones</strong><span style="font-size: 1rem;">, especializado en un solo mercado: el oro (XAU/USD). Enfocarme en un solo instrumento me ha permitido desarrollar una lectura más profunda del mercado e identificar detalles que muchos traders pasan por alto.</span></p><p><strong>Gold Mastery</strong> reúne todo lo que me hubiera gustado aprender desde el principio: no solo dónde entrar al mercado, sino por qué hacerlo, cómo gestionar cada operación y cómo desarrollar la mentalidad necesaria para ejecutar una estrategia con disciplina y confianza.</p>
+        </div>
+
+        <!-- 3 Métricas clave -->
+        <div class="grid grid-cols-3 gap-4 sm:gap-8 pt-6 border-t border-cream-300">
+          <div>
+            <span class="font-editorial text-3xl sm:text-4xl font-semibold text-bronze-600 block" data-editable="true">9+</span>
+            <span class="text-xs text-ink-500 mt-1 block" data-editable="true">años operando oro</span>
+          </div>
+          <div>
+            <span class="font-editorial text-3xl sm:text-4xl font-semibold text-bronze-600 block" data-editable="true">300+</span>
+            <span class="text-xs text-ink-500 mt-1 block" data-editable="true">traders en comunidad</span>
+          </div>
+          <div>
+            <span class="font-editorial text-3xl sm:text-4xl font-semibold text-bronze-600 block" data-editable="true">4.9★</span>
+            <span class="text-xs text-ink-500 mt-1 block" data-editable="true">reseñas en Whop</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       7. SECCIÓN DE RESEÑAS VERIFICADAS DE WHOP (CARRUSEL + GESTOR DE RESEÑAS)
+  ====================================================================== -->
+  <section id="resenas" class="bg-cream-200/70 py-20 sm:py-28 px-5 sm:px-8 border-b border-cream-300/70">
+    <div class="max-w-6xl mx-auto">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+        <div>
+          <p class="text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-bronze-600 mb-3" data-editable="true">
+            DE LA COMUNIDAD LIMITLESS GOLD
+          </p>
+          <h2 class="font-editorial text-4xl sm:text-5xl font-medium text-ink-900 mb-3" data-editable="true">
+            Calificado con 4.9 de 5 por nuestros traders en Whop.
+          </h2>
+          <a href="https://whop.com/" data-whop-reviews-link="true" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-ink-900 underline decoration-bronze-500 underline-offset-4 hover:text-bronze-600 transition-colors">
+            Ver todas las reseñas verificadas y resultados de miembros en Whop →
+          </a>
+        </div>
+
+        <!-- Botones para agregar y editar reseñas reales de Whop -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button type="button" onclick="abrirModalEditarResenaActual()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cream-50 hover:bg-white border border-cream-300 text-xs font-semibold text-ink-900 shadow-sm transition-all">
+            <span>✎ Editar reseña actual</span>
+          </button>
+          <button type="button" onclick="abrirModalNuevaResena()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-bronze-500 hover:bg-bronze-600 text-cream-50 text-xs font-semibold shadow-sm transition-all">
+            <span>+ Agregar reseña de Whop</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Grid de 2 Tarjetas Contrastadas (Oscura + Crema) controladas por JS -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-7 items-stretch">
+        
+        <!-- Tarjeta Izquierda (Fondo Oscuro Espresso) -->
+        <article id="reviewCardPrimary" class="bg-espresso-900 text-cream-100 rounded-2xl p-8 sm:p-10 shadow-card-dark flex flex-col justify-between min-h-[340px]">
+          <div>
+            <div class="flex items-center justify-between gap-4 mb-7">
+              <span id="rev1Role" class="text-[11px] font-semibold tracking-[0.18em] uppercase text-gold-400">
+                MIEMBRO DE GOLD MASTERY
+              </span>
+              <span id="rev1Stars" class="text-gold-400 text-sm tracking-tight" aria-label="5 estrellas">★★★★★</span>
+            </div>
+
+            <blockquote id="rev1Quote" class="font-editorial text-2xl sm:text-[27px] leading-[1.35] text-cream-50 mb-8">
+              “Entré a la mentoría hace unos meses cuando me costaba identificar dónde estaba la liquidez real en el oro. Los videos de entradas en vivo cambiaron por completo mi forma de analizar la sesión de Nueva York y respetar mi Stop Loss.”
+            </blockquote>
+          </div>
+
+          <div class="pt-5 border-t border-cream-300/15 flex items-center justify-between text-xs text-cream-300/75">
+            <span id="rev1Author">Mateo R. · Reseña verificada en Whop · Nov 2025</span>
+          </div>
+        </article>
+
+        <!-- Tarjeta Derecha (Fondo Marfil Claro + Controles de Paginación) -->
+        <article id="reviewCardSecondary" class="bg-cream-50 text-ink-900 rounded-2xl p-8 sm:p-10 border border-cream-300/80 shadow-editorial flex flex-col justify-between min-h-[340px]">
+          <div>
+            <div class="flex items-center justify-between gap-4 mb-7">
+              <span id="rev2Role" class="text-[11px] font-semibold tracking-[0.18em] uppercase text-bronze-600">
+                MIEMBRO DE LIMITLESS GOLD
+              </span>
+              <span id="rev2Stars" class="text-bronze-500 text-sm tracking-tight" aria-label="5 estrellas">★★★★★</span>
+            </div>
+
+            <blockquote id="rev2Quote" class="font-editorial text-2xl sm:text-[27px] leading-[1.35] text-ink-900 mb-8">
+              “Sus explicaciones son directas y sin relleno, pero lo que más valoro es la claridad con la que enseña la psicología y la paciencia para esperar la toma de liquidez antes de ejecutar.”
+            </blockquote>
+          </div>
+
+          <div>
+            <div class="text-xs text-ink-500 mb-5">
+              <span id="rev2Author">Carlos A. del Valle · Reseña verificada en Whop · Oct 2025</span>
+            </div>
+
+            <!-- Barra inferior con indicadores y flechas -->
+            <div class="pt-4 border-t border-cream-300 flex items-center justify-between">
+              <div id="reviewDots" class="flex items-center gap-2">
+                <!-- Puntos generados dinámicamente por JS -->
+              </div>
+
+              <div class="flex items-center gap-3">
+                <span id="reviewCounter" class="text-xs font-medium text-ink-500 mr-1">1 / 5</span>
+                <button type="button" onclick="cambiarResena(-1)" aria-label="Reseña anterior" class="w-9 h-9 rounded-full border border-cream-300 hover:border-ink-900 flex items-center justify-center text-ink-900 transition-colors">
+                  ‹
+                </button>
+                <button type="button" onclick="cambiarResena(1)" aria-label="Siguiente reseña" class="w-9 h-9 rounded-full bg-espresso-900 hover:bg-bronze-600 text-cream-50 flex items-center justify-center transition-colors">
+                  ›
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       8. SECCIÓN "¿ES PARA TI?" (DOS COLUMNAS CON BORDE FINO)
+  ====================================================================== -->
+  <section class="py-20 sm:py-28 px-5 sm:px-8">
+    <div class="max-w-5xl mx-auto">
+      <h2 class="font-editorial text-4xl sm:text-5xl font-medium text-ink-900 mb-12" data-editable="true">
+        Diseñado para el trader que está listo <em class="italic text-bronze-600 font-normal">para ver más allá.</em>
+      </h2>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-7">
+        <!-- Columna 1 -->
+        <div class="bg-cream-50 rounded-2xl p-8 sm:p-10 border border-cream-300/80">
+          <p class="text-[11px] font-bold tracking-[0.18em] uppercase text-bronze-600 mb-6" data-editable="true">
+            GOLD MASTERY ES PARA TI SI...
+          </p>
+          <ul class="space-y-4 text-sm sm:text-[15px] leading-relaxed text-ink-800">
+            <li data-editable="true">Operas por tu cuenta pero aún no tienes una estrategia en Oro que funcione con consistencia.</li>
+            <li data-editable="true">Quieres entender la lógica institucional detrás de cada toma de liquidez, no solo copiar entradas a ciegas.</li>
+            <li data-editable="true">Aprendes mejor viendo una metodología aplicada paso a paso en operativas reales en vivo.</li>
+            <li data-editable="true">La duda al entrar, el sobreoperar o romper tus reglas te están costando más dinero que tus propios análisis.</li>
+            <li data-editable="true">Estás dispuesto a estudiar el proceso para tomar decisiones con criterio propio.</li>
+          </ul>
+        </div>
+
+        <!-- Columna 2 -->
+        <div class="bg-cream-50 rounded-2xl p-8 sm:p-10 border border-cream-300/80">
+          <p class="text-[11px] font-bold tracking-[0.18em] uppercase text-bronze-600 mb-6" data-editable="true">
+            LO QUE VAS A LOGRAR DENTRO
+          </p>
+          <ul class="space-y-4 text-sm sm:text-[15px] leading-relaxed text-ink-800">
+            <li data-editable="true">Un mapa claro de qué zonas de liquidez observar en XAU/USD antes de abrir una sola operación.</li>
+            <li data-editable="true">La seguridad de ejecutar una entrada porque comprendes el escenario, no porque alguien la publicó.</li>
+            <li data-editable="true">Una forma de operar más tranquila y disciplinada, basada en reglas fijas y no en emociones del momento.</li>
+            <li data-editable="true">Un año completo acompañado en nuestra sala en vivo Limitless Gold mientras dominas cada lección.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       9. TARJETA CENTRAL DE OFERTA ÚNICA ($1,477 USD) SOBRE FONDO OSCURO
+  ====================================================================== -->
+  <section id="inscripcion" class="bg-espresso-900 py-20 sm:py-28 px-5 sm:px-8">
+    <div class="max-w-xl mx-auto">
+      
+      <!-- Tarjeta Principal de Checkout -->
+      <div class="bg-cream-50 text-ink-900 rounded-2xl p-8 sm:p-12 shadow-card-dark border-t-4 border-gold-400">
+        <p class="text-[11px] font-bold tracking-[0.2em] uppercase text-bronze-600 mb-3" data-editable="true">
+          GOLD MASTERY · ACCESO COMPLETO
+        </p>
+
+        <div class="flex flex-wrap items-baseline gap-3 mb-2">
+          <span class="font-editorial text-5xl sm:text-6xl font-semibold text-bronze-600" data-editable="true">$1,477</span>
+          <span class="text-sm font-medium text-ink-600" data-editable="true">USD · pago único</span>
+        </div>
+
+        <p class="text-xs sm:text-sm text-ink-500 mb-8" data-editable="true">
+          Un solo pago. Acceso de por vida a toda la formación y 12 meses de sala en vivo.
+        </p>
+
+        <!-- Lista de entregables con etiquetas -->
+        <div class="divide-y divide-cream-300 border-t border-b border-cream-300 text-sm mb-8">
+          <div class="py-3.5 flex items-center justify-between gap-4">
+            <span class="font-medium text-ink-900" data-editable="true">Serie completa de estrategia en XAU/USD</span>
+            <span class="text-xs font-semibold text-bronze-600 shrink-0" data-editable="true">De por vida</span>
+          </div>
+          <div class="py-3.5 flex items-center justify-between gap-4">
+            <span class="font-medium text-ink-900" data-editable="true">+30 videos de entradas grabadas en vivo</span>
+            <span class="text-xs font-semibold text-bronze-600 shrink-0" data-editable="true">De por vida</span>
+          </div>
+          <div class="py-3.5 flex items-center justify-between gap-4">
+            <span class="font-medium text-ink-900" data-editable="true">Manual de psicología y gestión de riesgo</span>
+            <span class="text-xs font-semibold text-ink-600 shrink-0" data-editable="true">Tuyo para siempre</span>
+          </div>
+          <div class="py-3.5 flex items-center justify-between gap-4">
+            <span class="font-medium text-ink-900" data-editable="true">Guía fundamental de liquidez en Nueva York</span>
+            <span class="text-xs font-semibold text-ink-600 shrink-0" data-editable="true">Tuyo para siempre</span>
+          </div>
+          <div class="py-3.5 flex items-center justify-between gap-4">
+            <span class="font-medium text-ink-900" data-editable="true">Bitácora interactiva y Gold Assistant</span>
+            <span class="text-xs font-semibold text-ink-600 shrink-0" data-editable="true">Tuyo para siempre</span>
+          </div>
+          <div class="py-3.5 flex items-center justify-between gap-4">
+            <span class="font-medium text-ink-900" data-editable="true">Sala en vivo Limitless Gold</span>
+            <span class="text-xs font-semibold text-ink-600 shrink-0" data-editable="true">12 meses incluidos</span>
+          </div>
+        </div>
+
+        <!-- Botón directo a Whop -->
+        <a id="mainCheckoutBtn" data-whop-link="true" href="https://whop.com/" target="_blank" rel="noopener noreferrer" class="w-full inline-flex items-center justify-center px-6 py-4 rounded-xl bg-bronze-500 hover:bg-bronze-600 text-cream-50 font-semibold text-base tracking-wide shadow-md hover:shadow-lg transition-all">
+          Unirme a GOLD MASTERY · $1,477 USD
+        </a>
+
+        <p class="text-center text-xs text-ink-500 mt-4" data-editable="true">
+          Pago seguro verificado en Whop · Acceso inmediato tras confirmar
+        </p>
+
+        <p class="text-center text-xs text-ink-600 mt-3">
+          ¿Tienes alguna pregunta antes de entrar? 
+          <a href="https://instagram.com/" data-ig-link="true" target="_blank" rel="noopener noreferrer" class="underline font-semibold text-ink-900 hover:text-bronze-600">
+            Escríbeme por Instagram
+          </a>
+        </p>
+      </div>
+
+      <!-- Caja inferior para miembros actuales de Limitless Gold -->
+      <div class="mt-6 rounded-xl border border-cream-300/20 bg-espresso-950/60 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <p class="text-sm font-semibold text-cream-50" data-editable="true">¿Ya eres miembro de Limitless Gold?</p>
+          <p class="text-xs text-cream-300/75 mt-0.5" data-editable="true">
+            Escríbeme directo por Instagram para consultar tu actualización preferencial a GOLD MASTERY.
+          </p>
+        </div>
+        <a href="https://instagram.com/" data-ig-link="true" target="_blank" rel="noopener noreferrer" class="shrink-0 inline-flex items-center justify-center px-4 py-2.5 rounded-lg border border-gold-400/50 hover:bg-gold-400/10 text-gold-400 text-xs font-semibold transition-colors">
+          Consultar Upgrade
+        </a>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       10. PREGUNTAS FRECUENTES (ACORDEÓN INTERACTIVO "RESPUESTAS DIRECTAS")
+  ====================================================================== -->
+  <section id="faq" class="py-20 sm:py-28 px-5 sm:px-8">
+    <div class="max-w-3xl mx-auto">
+      <p class="text-[11px] sm:text-xs font-semibold tracking-[0.2em] uppercase text-bronze-600 mb-3" data-editable="true">
+        ANTES DE UNIRTE
+      </p>
+      <h2 class="font-editorial text-4xl sm:text-5xl font-medium text-ink-900 mb-12" data-editable="true">
+        Respuestas directas.
+      </h2>
+
+      <div class="border-t border-cream-300 divide-y divide-cream-300">
+        <!-- FAQ 1 (Abierta por defecto) -->
+        <div class="faq-item open py-6">
+          <button type="button" onclick="toggleFaq(this)" class="w-full flex items-center justify-between gap-4 text-left">
+            <span class="text-base sm:text-lg font-semibold text-ink-900" data-editable="true">
+              ¿En qué se diferencia GOLD MASTERY de estar únicamente en una sala de proyecciones?
+            </span>
+            <span class="faq-icon text-2xl text-bronze-600 font-light leading-none">+</span>
+          </button>
+          <div class="faq-content">
+            <div class="faq-inner">
+              <p class="pt-4 text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true">
+                Una proyección te muestra dónde entro al mercado, pero GOLD MASTERY te enseña el porqué completo: las lecciones de liquidez en XAU/USD, 
+                los más de 30 videos de entradas grabadas en vivo y el manual de psicología te capacitan para identificar las oportunidades por ti mismo. 
+                Además, recibes 12 meses de acceso a la sala en vivo Limitless Gold y la formación permanece contigo de por vida.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- FAQ 2 -->
+        <div class="faq-item py-6">
+          <button type="button" onclick="toggleFaq(this)" class="w-full flex items-center justify-between gap-4 text-left">
+            <span class="text-base sm:text-lg font-semibold text-ink-900" data-editable="true">
+              ¿Qué mercado y sesión horaria operamos?
+            </span>
+            <span class="faq-icon text-2xl text-bronze-600 font-light leading-none">+</span>
+          </button>
+          <div class="faq-content">
+            <div class="faq-inner">
+              <p class="pt-4 text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true">
+                Nos especializamos exclusivamente en el <strong>Oro (XAU/USD)</strong> durante la <strong>sesión de Nueva York</strong>, que es cuando se concentra el mayor volumen institucional y las tomas de liquidez más limpias del día.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- FAQ 3 -->
+        <div class="faq-item py-6">
+          <button type="button" onclick="toggleFaq(this)" class="w-full flex items-center justify-between gap-4 text-left">
+            <span class="text-base sm:text-lg font-semibold text-ink-900" data-editable="true">
+              ¿Necesito experiencia previa en trading para aprovechar la mentoría?
+            </span>
+            <span class="faq-icon text-2xl text-bronze-600 font-light leading-none">+</span>
+          </button>
+          <div class="faq-content">
+            <div class="faq-inner">
+              <p class="pt-4 text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true">
+                La mentoría está estructurada desde los fundamentos de lectura de estructura y liquidez hasta la ejecución avanzada en vivo. Tanto si llevas meses intentando ser rentable como si buscas pulir tu precisión en XAU/USD, podrás seguir el paso a paso sin confusión.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- FAQ 4 -->
+        <div class="faq-item py-6">
+          <button type="button" onclick="toggleFaq(this)" class="w-full flex items-center justify-between gap-4 text-left">
+            <span class="text-base sm:text-lg font-semibold text-ink-900" data-editable="true">
+              ¿Tengo que pagar mensualidades después de los $1,477 USD?
+            </span>
+            <span class="faq-icon text-2xl text-bronze-600 font-light leading-none">+</span>
+          </button>
+          <div class="faq-content">
+            <div class="faq-inner">
+              <p class="pt-4 text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true">
+                No. El valor de <strong>$1,477 USD es un pago único</strong>. Incluye acceso de por vida a todo el contenido educativo, la biblioteca de entradas en vivo, los manuales y la bitácora, además de 12 meses completos en nuestra sala en vivo Limitless Gold.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- FAQ 5 -->
+        <div class="faq-item py-6">
+          <button type="button" onclick="toggleFaq(this)" class="w-full flex items-center justify-between gap-4 text-left">
+            <span class="text-base sm:text-lg font-semibold text-ink-900" data-editable="true">
+              ¿Qué ocurre cuando terminan mis 12 meses de sala en vivo?
+            </span>
+            <span class="faq-icon text-2xl text-bronze-600 font-light leading-none">+</span>
+          </button>
+          <div class="faq-content">
+            <div class="faq-inner">
+              <p class="pt-4 text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true">
+                Todo el material formativo de GOLD MASTERY, las actualizaciones de la estrategia, los +30 videos de entradas en vivo y tu bitácora siguen siendo tuyos de por vida. El objetivo es que en ese año desarrolles total autonomía para operar por tu cuenta.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- FAQ 6 -->
+        <div class="faq-item py-6">
+          <button type="button" onclick="toggleFaq(this)" class="w-full flex items-center justify-between gap-4 text-left">
+            <span class="text-base sm:text-lg font-semibold text-ink-900" data-editable="true">
+              ¿Entrar a la mentoría garantiza operaciones ganadoras?
+            </span>
+            <span class="faq-icon text-2xl text-bronze-600 font-light leading-none">+</span>
+          </button>
+          <div class="faq-content">
+            <div class="faq-inner">
+              <p class="pt-4 text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true">
+                En el trading profesional ningún sistema gana el 100% de las veces. Lo que te entrego es una metodología probada con ventaja estadística, Stop Loss fijo y gestión de riesgo asimétrica para que tus operaciones ganadoras superen con creces tus pérdidas controladas.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- FAQ 7 -->
+        <div class="faq-item py-6">
+          <button type="button" onclick="toggleFaq(this)" class="w-full flex items-center justify-between gap-4 text-left">
+            <span class="text-base sm:text-lg font-semibold text-ink-900" data-editable="true">
+              ¿Dónde realizo el pago y cómo recibo mi acceso?
+            </span>
+            <span class="faq-icon text-2xl text-bronze-600 font-light leading-none">+</span>
+          </button>
+          <div class="faq-content">
+            <div class="faq-inner">
+              <p class="pt-4 text-sm sm:text-base leading-relaxed text-ink-600" data-editable="true">
+                Todo el proceso se realiza directamente a través de nuestra página oficial verificada en <strong>Whop</strong>. Apenas completas tu pago único de $1,477 USD, recibes acceso instantáneo a todos los módulos, videos y canales de la comunidad.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       11. CIERRE EDITORIAL FINAL Y PIE DE PÁGINA LEGAL
+  ====================================================================== -->
+  <section class="bg-cream-200/80 border-t border-cream-300 py-20 sm:py-24 px-5 sm:px-8 text-center">
+    <div class="max-w-3xl mx-auto">
+      <h2 class="font-editorial text-4xl sm:text-5xl lg:text-[54px] font-medium leading-[1.1] text-ink-900 mb-6" data-editable="true">
+        Dentro de un año puedes seguir adivinando tus entradas, <em class="italic text-bronze-600 font-normal">o saber exactamente qué estás buscando.</em>
+      </h2>
+
+      <p class="text-base sm:text-[17px] leading-relaxed text-ink-600 max-w-xl mx-auto mb-9" data-editable="true">
+        Tanto si ya operas por tu cuenta como si buscas una metodología sólida en el Oro, GOLD MASTERY te entrega el proceso completo: 
+        la estrategia de liquidez, +30 desgloses reales, psicología de ejecución y un año en nuestra sala en vivo.
+      </p>
+
+      <a href="#inscripcion" class="inline-flex items-center justify-center px-8 py-4 rounded-xl bg-bronze-500 hover:bg-bronze-600 text-cream-50 font-semibold text-base tracking-wide shadow-md hover:shadow-lg transition-all">
+        Unirme a GOLD MASTERY · $1,477 USD
+      </a>
+    </div>
+  </section>
+
+  <footer class="bg-cream-100 border-t border-cream-300 py-12 px-5 sm:px-8">
+    <div class="max-w-6xl mx-auto">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-8 border-b border-cream-300/70">
+        <div>
+          <span class="block text-sm font-bold tracking-[0.16em] text-ink-900 uppercase" data-editable="true">GOLD MASTERY</span>
+          <span class="block text-[11px] tracking-[0.16em] text-ink-500 uppercase mt-0.5" data-editable="true">LIMITLESS GOLD · GOLD ASSISTANT · POR JUANFE</span>
+        </div>
+        <div class="flex items-center gap-6 text-xs font-medium text-ink-900">
+          <a href="https://whop.com/" data-whop-reviews-link="true" target="_blank" rel="noopener noreferrer" class="underline hover:text-bronze-600 transition-colors">
+            Ver en Whop
+          </a>
+          <a href="https://instagram.com/" data-ig-link="true" target="_blank" rel="noopener noreferrer" class="underline hover:text-bronze-600 transition-colors">
+            Instagram
+          </a>
+        </div>
+      </div>
+
+      <p class="text-[11px] leading-relaxed text-ink-500 mt-6 max-w-4xl" data-editable="true">
+        Contenido estrictamente educativo e informativo sobre mercados financieros; nada de lo expuesto aquí constituye asesoría financiera ni recomendación personalizada de inversión. 
+        Operar Oro (XAU/USD) y otros instrumentos apalancados conlleva un riesgo sustancial y puede resultar en la pérdida de capital. 
+        Los resultados pasados, ejemplos de operativas y testimonios individuales de alumnos en Whop no garantizan rendimientos futuros. 
+        El acceso al programa y los términos de compra se gestionan a través de nuestra oferta oficial en Whop.
+      </p>
+    </div>
+  </footer>
+
+  <!-- =====================================================================
+       MODALES INTERACTIVOS (SIN ALERTAS NATIVAS):
+       1. Modal para pegar enlace de YouTube / Vimeo / MP4 en los reproductores
+       2. Modal para agregar o editar reseñas reales de Whop al carrusel
+       3. Modal para configurar enlaces de Whop e Instagram
+  ====================================================================== -->
+  <div id="videoUrlModal" class="hidden fixed inset-0 z-50 bg-espresso-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-cream-50 rounded-2xl max-w-md w-full p-6 sm:p-7 border border-cream-300 shadow-2xl">
+      <h3 class="font-editorial text-2xl font-semibold text-ink-900 mb-2">Insertar enlace de video</h3>
+      <p class="text-xs text-ink-600 mb-4">
+        Pega un enlace de YouTube (ej. https://www.youtube.com/watch?v=...) o un enlace directo a un archivo .mp4.
+      </p>
+      <input type="url" id="videoUrlInput" placeholder="https://www.youtube.com/watch?v=..." class="w-full px-4 py-3 rounded-xl bg-white border border-cream-300 text-sm text-ink-900 focus:outline-none focus:border-bronze-500 mb-5">
+      <div class="flex justify-end gap-3">
+        <button type="button" onclick="cerrarModalVideoUrl()" class="px-4 py-2.5 rounded-xl border border-cream-300 text-xs font-semibold text-ink-700 hover:bg-cream-200">
+          Cancelar
+        </button>
+        <button type="button" onclick="aplicarVideoUrl()" class="px-5 py-2.5 rounded-xl bg-bronze-500 hover:bg-bronze-600 text-cream-50 text-xs font-semibold">
+          Cargar Video
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="newReviewModal" class="hidden fixed inset-0 z-50 bg-espresso-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-cream-50 rounded-2xl max-w-lg w-full p-6 sm:p-8 border border-cream-300 shadow-2xl">
+      <h3 id="reviewModalTitle" class="font-editorial text-3xl font-semibold text-ink-900 mb-1">Agregar reseña de Whop</h3>
+      <p class="text-xs text-ink-600 mb-5">
+        Añade o edita los testimonios verificados de tus alumnos de Whop para mostrarlos en el carrusel.
+      </p>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-ink-900 mb-1">Nombre del alumno y fecha</label>
+          <input type="text" id="newRevAuthor" placeholder="Ej. Andrés M. · Reseña verificada en Whop · Ene 2026" class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-bronze-500">
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-ink-900 mb-1">Etiqueta de miembro</label>
+            <input type="text" id="newRevRole" value="MIEMBRO DE GOLD MASTERY" class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-bronze-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-ink-900 mb-1">Calificación (estrellas)</label>
+            <select id="newRevStars" class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-bronze-500">
+              <option value="5">★★★★★ (5.0)</option>
+              <option value="4">★★★★☆ (4.0)</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-ink-900 mb-1">Texto de la reseña</label>
+          <textarea id="newRevQuote" rows="4" placeholder="Escribe aquí el testimonio exacto de Whop..." class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-bronze-500"></textarea>
+        </div>
+      </div>
+      <div class="flex justify-end gap-3 mt-6">
+        <button type="button" onclick="cerrarModalNuevaResena()" class="px-4 py-2.5 rounded-xl border border-cream-300 text-xs font-semibold text-ink-700 hover:bg-cream-200">
+          Cancelar
+        </button>
+        <button type="button" onclick="guardarNuevaResena()" class="px-5 py-2.5 rounded-xl bg-bronze-500 hover:bg-bronze-600 text-cream-50 text-xs font-semibold">
+          Guardar Reseña
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Enlaces Whop e Instagram -->
+  <div id="linksConfigModal" class="hidden fixed inset-0 z-50 bg-espresso-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-cream-50 rounded-2xl max-w-md w-full p-6 sm:p-7 border border-cream-300 shadow-2xl">
+      <h3 class="font-editorial text-2xl font-semibold text-ink-900 mb-1">Configurar enlaces oficiales</h3>
+      <p class="text-xs text-ink-600 mb-5">
+        Define los destinos reales de tus botones de pago ($1,477 USD), reseñas en Whop e Instagram.
+      </p>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-ink-900 mb-1">Enlace directo de Checkout en Whop ($1,477 USD)</label>
+          <input type="url" id="cfgWhopCheckout" placeholder="https://whop.com/checkout/..." class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-bronze-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-ink-900 mb-1">Enlace a tus reseñas en Whop</label>
+          <input type="url" id="cfgWhopReviews" placeholder="https://whop.com/..." class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-bronze-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-ink-900 mb-1">Enlace de Instagram (@usuario)</label>
+          <input type="url" id="cfgInstagram" placeholder="https://instagram.com/tu_usuario" class="w-full px-4 py-2.5 rounded-xl bg-white border border-cream-300 text-sm focus:outline-none focus:border-bronze-500">
+        </div>
+      </div>
+      <div class="flex justify-end gap-3 mt-6">
+        <button type="button" onclick="cerrarModalConfigEnlaces()" class="px-4 py-2.5 rounded-xl border border-cream-300 text-xs font-semibold text-ink-700 hover:bg-cream-200">
+          Cancelar
+        </button>
+        <button type="button" onclick="guardarConfigEnlaces()" class="px-5 py-2.5 rounded-xl bg-bronze-500 hover:bg-bronze-600 text-cream-50 text-xs font-semibold">
+          Aplicar Enlaces
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       LÓGICA JAVASCRIPT (CARRUSEL DE RESEÑAS WHOP, EDICIÓN VISUAL, VIDEOS Y FAQ)
+  ====================================================================== -->
+  <script>
+    const STORAGE_KEY_TEXTS = "gold_mastery_texts_v1";
+    const STORAGE_KEY_REVIEWS = "gold_mastery_reviews_v1";
+    const STORAGE_KEY_LINKS = "gold_mastery_links_v1";
+
+    function mostrarToast(mensaje) {
+      const toast = document.getElementById('statusToast');
+      const textEl = document.getElementById('statusToastText');
+      textEl.textContent = mensaje;
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 3200);
+    }
+
+    // 1. BASE DE DATOS DE RESEÑAS DE WHOP (Persistente en localStorage + editable)
+    const defaultReviews = [
+      {
+        role: "MIEMBRO DE GOLD MASTERY",
+        stars: 5,
+        quote: "“Entré a la mentoría hace unos meses cuando me costaba identificar dónde estaba la liquidez real en el oro. Los videos de entradas en vivo cambiaron por completo mi forma de analizar la sesión de Nueva York y respetar mi Stop Loss.”",
+        author: "Mateo R. · Reseña verificada en Whop · Nov 2025"
+      },
+      {
+        role: "MIEMBRO DE LIMITLESS GOLD",
+        stars: 5,
+        quote: "“Sus explicaciones son directas y sin relleno, pero lo que más valoro es la claridad con la que enseña la psicología y la paciencia para esperar la toma de liquidez antes de ejecutar.”",
+        author: "Carlos A. del Valle · Reseña verificada en Whop · Oct 2025"
+      },
+      {
+        role: "MIEMBRO DE GOLD MASTERY",
+        stars: 5,
+        quote: "“Dejé de saltar de estrategia en estrategia. Enfocarme únicamente en XAU/USD durante Nueva York con la bitácora de Juanfe me dio la estructura que llevaba dos años buscando.”",
+        author: "Sebastián G. · Reseña verificada en Whop · Dic 2025"
+      },
+      {
+        role: "MIEMBRO DE LIMITLESS GOLD",
+        stars: 5,
+        quote: "“El acompañamiento en la sala en vivo vale oro. Ver en tiempo real cómo marca la liquidez antes de que ocurra el movimiento te quita el miedo a entrar.”",
+        author: "Valeria M. · Reseña verificada en Whop · Ene 2026"
+      },
+      {
+        role: "MIEMBRO DE GOLD MASTERY",
+        stars: 5,
+        quote: "“La mejor inversión en mi carrera como trader. Entender el Stop Loss fijo y no moverlo por emoción hizo que mis semanas empezaran a cerrar consistentemente en positivo.”",
+        author: "Diego F. · Reseña verificada en Whop · Feb 2026"
+      }
+    ];
+
+    let whopReviews = JSON.parse(JSON.stringify(defaultReviews));
+    let currentReviewIndex = 0;
+    let editingReviewIndex = null;
+
+    function cargarResenasGuardadas() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY_REVIEWS);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            whopReviews = parsed;
+          }
+        }
+      } catch (err) {
+        console.error("Error cargando reseñas:", err);
+      }
+    }
+
+    function formatearEstrellas(num) {
+      const count = Math.max(1, Math.min(5, Number(num) || 5));
+      return "★".repeat(count) + "☆".repeat(5 - count);
+    }
+
+    function renderReviews() {
+      const first = whopReviews[currentReviewIndex % whopReviews.length];
+      const second = whopReviews[(currentReviewIndex + 1) % whopReviews.length];
+
+      document.getElementById('rev1Role').textContent = first.role;
+      document.getElementById('rev1Stars').textContent = formatearEstrellas(first.stars);
+      document.getElementById('rev1Quote').textContent = first.quote;
+      document.getElementById('rev1Author').textContent = first.author;
+
+      document.getElementById('rev2Role').textContent = second.role;
+      document.getElementById('rev2Stars').textContent = formatearEstrellas(second.stars);
+      document.getElementById('rev2Quote').textContent = second.quote;
+      document.getElementById('rev2Author').textContent = second.author;
+
+      document.getElementById('reviewCounter').textContent = `${currentReviewIndex + 1} / ${whopReviews.length}`;
+
+      const dotsContainer = document.getElementById('reviewDots');
+      dotsContainer.innerHTML = '';
+      whopReviews.forEach((_, idx) => {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.ariaLabel = `Ir a reseña ${idx + 1}`;
+        dot.className = `w-2 h-2 rounded-full transition-all ${idx === currentReviewIndex ? 'bg-espresso-900 w-5' : 'bg-cream-300 hover:bg-bronze-500'}`;
+        dot.onclick = () => {
+          currentReviewIndex = idx;
+          renderReviews();
+        };
+        dotsContainer.appendChild(dot);
+      });
+    }
+
+    function cambiarResena(step) {
+      currentReviewIndex = (currentReviewIndex + step + whopReviews.length) % whopReviews.length;
+      renderReviews();
+    }
+
+    function abrirModalNuevaResena() {
+      editingReviewIndex = null;
+      document.getElementById('reviewModalTitle').textContent = "Agregar reseña de Whop";
+      document.getElementById('newRevAuthor').value = '';
+      document.getElementById('newRevRole').value = 'MIEMBRO DE GOLD MASTERY';
+      document.getElementById('newRevStars').value = '5';
+      document.getElementById('newRevQuote').value = '';
+      document.getElementById('newReviewModal').classList.remove('hidden');
+    }
+
+    function abrirModalEditarResenaActual() {
+      const actual = whopReviews[currentReviewIndex];
+      if (!actual) return;
+      editingReviewIndex = currentReviewIndex;
+      document.getElementById('reviewModalTitle').textContent = "Editar reseña de Whop";
+      document.getElementById('newRevAuthor').value = actual.author;
+      document.getElementById('newRevRole').value = actual.role;
+      document.getElementById('newRevStars').value = String(actual.stars || 5);
+      document.getElementById('newRevQuote').value = actual.quote.replace(/^“|”$/g, '');
+      document.getElementById('newReviewModal').classList.remove('hidden');
+    }
+
+    function cerrarModalNuevaResena() {
+      document.getElementById('newReviewModal').classList.add('hidden');
+      editingReviewIndex = null;
+    }
+
+    function guardarNuevaResena() {
+      const author = document.getElementById('newRevAuthor').value.trim();
+      const role = document.getElementById('newRevRole').value.trim() || "MIEMBRO DE GOLD MASTERY";
+      const stars = Number(document.getElementById('newRevStars').value) || 5;
+      let quote = document.getElementById('newRevQuote').value.trim();
+
+      if (!author || !quote) {
+        mostrarToast("Completa el nombre del alumno y el texto de la reseña.");
+        return;
+      }
+      if (!quote.startsWith('“')) quote = `“${quote}`;
+      if (!quote.endsWith('”')) quote = `${quote}”`;
+
+      const reviewObj = { role: role.toUpperCase(), stars, quote, author };
+
+      if (editingReviewIndex !== null) {
+        whopReviews[editingReviewIndex] = reviewObj;
+      } else {
+        whopReviews.unshift(reviewObj);
+        currentReviewIndex = 0;
+      }
+
+      localStorage.setItem(STORAGE_KEY_REVIEWS, JSON.stringify(whopReviews));
+      renderReviews();
+      cerrarModalNuevaResena();
+      mostrarToast("Reseña de Whop guardada en el carrusel.");
+    }
+
+    // 2. MODO DE EDICIÓN VISUAL EN VIVO + GUARDADO + EXPORTACIÓN HTML
+    let editModeActive = false;
+
+    function toggleEditMode() {
+      editModeActive = !editModeActive;
+      document.body.classList.toggle('edit-mode-active', editModeActive);
+
+      const editables = document.querySelectorAll('[data-editable="true"]');
+      editables.forEach(el => {
+        el.contentEditable = editModeActive ? "true" : "false";
+      });
+
+      const btn = document.getElementById('toggleEditModeBtn');
+      if (editModeActive) {
+        btn.textContent = "✓ Editando (Clic en textos)";
+        btn.className = "px-3 py-1.5 rounded-md bg-bronze-600 text-cream-50 border border-gold-400 text-[11px] font-semibold transition-colors";
+        mostrarToast("Modo edición activado: haz clic sobre cualquier texto para modificarlo.");
+      } else {
+        btn.textContent = "✎ Editar Textos";
+        btn.className = "px-3 py-1.5 rounded-md bg-gold-400/20 hover:bg-gold-400/30 text-gold-400 border border-gold-400/40 text-[11px] font-semibold transition-colors";
+        guardarCambiosLocales();
+      }
+    }
+
+    function guardarCambiosLocales() {
+      try {
+        const editables = document.querySelectorAll('[data-editable="true"]');
+        const textsMap = {};
+        editables.forEach((el, idx) => {
+          textsMap[idx] = el.innerHTML;
+        });
+        localStorage.setItem(STORAGE_KEY_TEXTS, JSON.stringify(textsMap));
+        localStorage.setItem(STORAGE_KEY_REVIEWS, JSON.stringify(whopReviews));
+        mostrarToast("Cambios guardados en tu navegador.");
+      } catch (err) {
+        mostrarToast("No se pudieron guardar los cambios localmente.");
+      }
+    }
+
+    function cargarTextosGuardados() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY_TEXTS);
+        if (!saved) return;
+        const textsMap = JSON.parse(saved);
+        const editables = document.querySelectorAll('[data-editable="true"]');
+        editables.forEach((el, idx) => {
+          if (typeof textsMap[idx] === "string") {
+            el.innerHTML = textsMap[idx];
+          }
+        });
+      } catch (err) {
+        console.error("Error cargando textos:", err);
+      }
+    }
+
+    function exportarHtmlFinal() {
+      try {
+        // Sincroniza el arreglo whopReviews dentro del código exportado para que quede permanente
+        const clone = document.documentElement.cloneNode(true);
+        clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
+        clone.querySelector('body').classList.remove('edit-mode-active');
+
+        const htmlString = "<!DOCTYPE html>\n" + clone.outerHTML;
+        const blob = new Blob([htmlString], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = "gold-mastery-landing.html";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        mostrarToast("Archivo gold-mastery-landing.html descargado.");
+      } catch (err) {
+        mostrarToast("Error al exportar el archivo HTML.");
+      }
+    }
+
+    // 3. CONFIGURACIÓN DE ENLACES DE WHOP E INSTAGRAM
+    function aplicarEnlacesConfigurados() {
+      try {
+        const savedLinks = JSON.parse(localStorage.getItem(STORAGE_KEY_LINKS) || "{}");
+        const whopCheckout = savedLinks.whopCheckout || MENTORIA_CONFIG.whopCheckoutUrl;
+        const whopReviews = savedLinks.whopReviews || MENTORIA_CONFIG.whopReviewsUrl;
+        const instagram = savedLinks.instagram || MENTORIA_CONFIG.instagramUrl;
+
+        document.querySelectorAll('[data-whop-link="true"]').forEach(a => a.href = whopCheckout);
+        document.querySelectorAll('[data-whop-reviews-link="true"]').forEach(a => a.href = whopReviews);
+        document.querySelectorAll('[data-ig-link="true"]').forEach(a => a.href = instagram);
+      } catch (err) {
+        console.error("Error aplicando enlaces:", err);
+      }
+    }
+
+    function abrirModalConfigEnlaces() {
+      const savedLinks = JSON.parse(localStorage.getItem(STORAGE_KEY_LINKS) || "{}");
+      document.getElementById('cfgWhopCheckout').value = savedLinks.whopCheckout || MENTORIA_CONFIG.whopCheckoutUrl;
+      document.getElementById('cfgWhopReviews').value = savedLinks.whopReviews || MENTORIA_CONFIG.whopReviewsUrl;
+      document.getElementById('cfgInstagram').value = savedLinks.instagram || MENTORIA_CONFIG.instagramUrl;
+      document.getElementById('linksConfigModal').classList.remove('hidden');
+    }
+
+    function cerrarModalConfigEnlaces() {
+      document.getElementById('linksConfigModal').classList.add('hidden');
+    }
+
+    function guardarConfigEnlaces() {
+      const whopCheckout = document.getElementById('cfgWhopCheckout').value.trim() || MENTORIA_CONFIG.whopCheckoutUrl;
+      const whopReviews = document.getElementById('cfgWhopReviews').value.trim() || MENTORIA_CONFIG.whopReviewsUrl;
+      const instagram = document.getElementById('cfgInstagram').value.trim() || MENTORIA_CONFIG.instagramUrl;
+
+      localStorage.setItem(STORAGE_KEY_LINKS, JSON.stringify({ whopCheckout, whopReviews, instagram }));
+      aplicarEnlacesConfigurados();
+      cerrarModalConfigEnlaces();
+      mostrarToast("Enlaces de Whop e Instagram actualizados.");
+    }
+
+    // 4. GESTIÓN DE SUBIDA Y ENLACES DE VIDEO (HERO, BIBLIOTECA Y MENTOR)
+    let activeVideoTarget = 'hero';
+
+    function abrirModalVideoUrl(target) {
+      activeVideoTarget = target;
+      document.getElementById('videoUrlInput').value = '';
+      document.getElementById('videoUrlModal').classList.remove('hidden');
+    }
+
+    function cerrarModalVideoUrl() {
+      document.getElementById('videoUrlModal').classList.add('hidden');
+    }
+
+    function convertirUrlEmbed(url) {
+      const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+      if (ytMatch) {
+        return { type: 'iframe', src: `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1` };
+      }
+      const vimeoMatch = url.match(/vimeo\.com\/(\d+)/);
+      if (vimeoMatch) {
+        return { type: 'iframe', src: `https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1` };
+      }
+      return { type: 'video', src: url };
+    }
+
+    function aplicarVideoUrl() {
+      const rawUrl = document.getElementById('videoUrlInput').value.trim();
+      if (!rawUrl) return;
+      const parsed = convertirUrlEmbed(rawUrl);
+
+      if (activeVideoTarget === 'hero') {
+        document.getElementById('videoPlaceholderOverlay').classList.add('hidden');
+        const videoEl = document.getElementById('heroVideoPlayer');
+        const iframeEl = document.getElementById('heroIframePlayer');
+
+        if (parsed.type === 'iframe') {
+          videoEl.classList.add('hidden');
+          iframeEl.src = parsed.src;
+          iframeEl.classList.remove('hidden');
+        } else {
+          iframeEl.classList.add('hidden');
+          videoEl.src = parsed.src;
+          videoEl.classList.remove('hidden');
+          videoEl.play().catch(() => {});
+        }
+      } else {
+        const container = document.getElementById('secondVideoContainer');
+        const videoEl = document.getElementById('secondVideoPlayer');
+        const iframeEl = document.getElementById('secondIframePlayer');
+        container.classList.remove('hidden');
+
+        if (parsed.type === 'iframe') {
+          videoEl.classList.add('hidden');
+          iframeEl.src = parsed.src;
+          iframeEl.classList.remove('hidden');
+        } else {
+          iframeEl.classList.add('hidden');
+          videoEl.src = parsed.src;
+          videoEl.classList.remove('hidden');
+          videoEl.play().catch(() => {});
+        }
+      }
+
+      cerrarModalVideoUrl();
+      mostrarToast("Video cargado en la vista previa.");
+    }
+
+    document.getElementById('heroVideoUpload').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fileURL = URL.createObjectURL(file);
+      document.getElementById('videoPlaceholderOverlay').classList.add('hidden');
+      document.getElementById('heroIframePlayer').classList.add('hidden');
+      const videoEl = document.getElementById('heroVideoPlayer');
+      videoEl.src = fileURL;
+      videoEl.classList.remove('hidden');
+      videoEl.play().catch(() => {});
+      mostrarToast("Video principal cargado.");
+    });
+
+    document.getElementById('secondVideoUpload').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fileURL = URL.createObjectURL(file);
+      document.getElementById('secondVideoContainer').classList.remove('hidden');
+      document.getElementById('secondIframePlayer').classList.add('hidden');
+      const videoEl = document.getElementById('secondVideoPlayer');
+      videoEl.src = fileURL;
+      videoEl.classList.remove('hidden');
+      videoEl.play().catch(() => {});
+      mostrarToast("Video de biblioteca cargado.");
+    });
+
+    document.getElementById('mentorPhotoUpload').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      document.getElementById('mentorVideoEl').classList.add('hidden');
+      const imgEl = document.getElementById('mentorPhotoImg');
+      imgEl.src = URL.createObjectURL(file);
+      imgEl.classList.remove('hidden');
+      mostrarToast("Foto del mentor actualizada.");
+    });
+
+    document.getElementById('mentorVideoUpload').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      document.getElementById('mentorPhotoImg').classList.add('hidden');
+      const vidEl = document.getElementById('mentorVideoEl');
+      vidEl.src = URL.createObjectURL(file);
+      vidEl.classList.remove('hidden');
+      vidEl.play().catch(() => {});
+      mostrarToast("Video del mentor cargado.");
+    });
+
+    // 5. ACORDEÓN DE PREGUNTAS FRECUENTES
+    function toggleFaq(button) {
+      if (editModeActive) return;
+      const item = button.closest('.faq-item');
+      item.classList.toggle('open');
+    }
+
+    // Inicialización al cargar la página
+    document.addEventListener('DOMContentLoaded', () => {
+      cargarTextosGuardados();
+      cargarResenasGuardadas();
+      aplicarEnlacesConfigurados();
+      renderReviews();
+    });
+  </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </div></div></div></div></section></body></html>
